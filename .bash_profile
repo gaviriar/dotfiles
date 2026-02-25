@@ -16,15 +16,21 @@ done
 unset file;
 
 # init z   https://github.com/rupa/z
-. ~/my_cellar/z/z.sh
+. $(brew --prefix)/etc/profile.d/z.sh
 #! if Z is not working then maybe try: source ~/MyCellar/z/z.sh
 
 ## History
 # Enable history expansion with space
 # E.g. typing !!<space> will replace the !! with your last command
-bind Space:magic-space
+if [ -n "$BASH_VERSION" ]; then
+  bind Space:magic-space
+fi
 
 # For MacOS
+# Disables shell session history in macOS Terminal.
+# When set to 0, prevents the system from automatically saving and restoring
+# terminal sessions between launches. This stops macOS from creating session
+# files in ~/.bash_sessions/ directory.
 export SHELL_SESSION_HISTORY=0
 
 # Use standard ISO 8601 timestamp
@@ -37,13 +43,17 @@ export HISTTIMEFORMAT='%F %T '
 export HISTCONTROL="ignoredups"       # no duplicate entries, but keep space-prefixed commands
 export HISTSIZE=100000                          # big big history (default is 500)
 export HISTFILESIZE=$HISTSIZE                   # big big history
-type shopt &> /dev/null && shopt -s histappend  # append to history, don't overwrite it
+if [ -n "$BASH_VERSION" ]; then
+  shopt -s histappend  # append to history, don't overwrite it
+fi
 
 # Don't record some commands
 export HISTIGNORE="&:[ ]*:exit:ls:bg:fg:history:clear"
 
 # Save multi-line commands as one command
-shopt -s cmdhist
+if [ -n "$BASH_VERSION" ]; then
+  shopt -s cmdhist
+fi
 
 # Save and reload the history after each command finishes
 export PROMPT_COMMAND="history -a; history -c; history -r; $PROMPT_COMMAND"
@@ -51,8 +61,9 @@ export PROMPT_COMMAND="history -a; history -c; history -r; $PROMPT_COMMAND"
 # ^ the only downside with this is [up] on the readline will go over all history not just this bash session.
 
 # Ad tab completion for many Bash commands.
-if [ -f "$(brew --prefix)/share/bash-completion/bash_completion" ]; then
-    source "$(brew --prefix)/share/bash-completion/bash_completion";
+[[ -r "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]] && . "$(brew --prefix)/etc/profile.d/bash_completion.sh"
+if [ -f "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]; then
+    source "$(brew --prefix)/etc/profile.d/bash_completion.sh";
 elif [ -f /etc/bash_completion ]; then
     source /etc/bash_completion;
 elif [ -f /usr/local/etc/bash_completion ]; then
@@ -72,16 +83,15 @@ fi
 ##
 
 # Case-insensitive globbing (used in pathname expansion)
-shopt -s nocaseglob;
-
-# Correct spelling errors in arguments supplied to cd
-shopt -s cdspell;
-
-# Autocorrect on directory names to match a glob.
-shopt -s dirspell 2> /dev/null
-
-# Turn on recursive globbing (enables ** to recurse all directories)
-shopt -s globstar 2> /dev/null
+if [ -n "$BASH_VERSION" ]; then
+  shopt -s nocaseglob
+  # Correct spelling errors in arguments supplied to cd
+  shopt -s cdspell
+  # Autocorrect on directory names to match a glob.
+  shopt -s dirspell 2> /dev/null
+  # Turn on recursive globbing (enables ** to recurse all directories)
+  shopt -s globstar 2> /dev/null
+fi
 
 # Set caps lock key as Ctrl on debian
 # This temporarily remaps the CapsLock key to a Control key.

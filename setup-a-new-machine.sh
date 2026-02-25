@@ -41,6 +41,10 @@ git clone https://github.com/rupa/z.git ~/code/z
 # consider reusing your current .z file if possible. it's painful to rebuild :)
 # z is hooked up in .bash_profile
 
+# Install bash-completion
+# MacOS:
+brew install bash-completion
+
 # for the c alias (syntax highlighted cat)
 sudo easy_install Pygments
 

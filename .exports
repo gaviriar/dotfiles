@@ -21,10 +21,10 @@ export HISTIGNORE="ls:cd:cd -:pwd:exit:date:* --help"
 # export LC_ALL=POSIX
 
 # github.com/trapd00r/LS_COLORS
-command -v gdircolors >/dev/null 2>&1 || alias gdircolors="dircolors"
-if which gdircolors > /dev/null; then
-	eval "$(gdircolors -b ~/.dircolors)"
-fi
+# command -v gdircolors >/dev/null 2>&1 || alias gdircolors="dircolors"
+# if which gdircolors > /dev/null; then
+# 	eval "$(gdircolors -b ~/.dircolors)"
+# fi
 
 # Highlight section titles in manual pages
 export LESS_TERMCAP_md="$ORANGE"
