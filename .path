@@ -63,6 +63,8 @@ function set_dotnet {
 # Set PATH, MANPATH, etc., for Homebrew.
 eval "$(/opt/homebrew/bin/brew shellenv)"
 
-# Rust
-export PATH="$HOME/.cargo/bin:$PATH"
+# Rust: rustup's env script puts ~/.cargo/bin on PATH. Sourcing it here, guarded,
+# keeps machines without rustup quiet; rustup's installer appends an unguarded
+# copy to ~/.bashrc and ~/.bash_profile, which should be deleted.
+[ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
