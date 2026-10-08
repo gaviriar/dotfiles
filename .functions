@@ -252,14 +252,313 @@ function get_os() {
   done
 }
 
-# Prune remote branches which are no longer in remote
-# and remove the local branches that have been merged 
-# give the user an option to delete these branches
+# Detect a branch whose commits were rebased or cherry-picked onto the base one
+# by one: `git cherry` marks every commit of the branch that has a
+# patch-equivalent in the base with `-`, so no `+` line means all of it landed.
+# Used by `prune`, after the plain ancestor check.
+function _prune_is_rebase_merged() {
+  local base="$1" branch="$2" out
+  out="$(git cherry "$base" "$branch" 2>/dev/null)" || return 1
+  [ -n "$out" ] || return 1
+  case "$out" in
+    +*|*$'\n'+*) return 1 ;;
+    *)           return 0 ;;
+  esac
+}
+
+# Detect a branch that was squash-merged: replay its whole diff as a single
+# synthetic commit on top of the merge base, then ask `git cherry` whether an
+# equivalent patch already exists in the base. Used by `prune`. (This also
+# catches rebases whose commits were reworded or split, as long as the end
+# result landed as-is.)
+function _prune_is_squash_merged() {
+  local base="$1" branch="$2" merge_base tree synthetic
+  merge_base="$(git merge-base "$base" "$branch" 2>/dev/null)" || return 1
+  tree="$(git rev-parse "$branch^{tree}" 2>/dev/null)" || return 1
+  synthetic="$(git commit-tree "$tree" -p "$merge_base" -m _ 2>/dev/null)" || return 1
+  case "$(git cherry "$base" "$synthetic" 2>/dev/null)" in
+    -*) return 0 ;;
+    *)  return 1 ;;
+  esac
+}
+
+# Print "<path>\t<state>" for the worktree that has <branch> checked out, where
+# <state> is "ok" or "prunable" (its directory is gone). Prints nothing and
+# returns 1 if no worktree has it. $2 is the `git worktree list --porcelain`
+# dump: one blank-line-separated record per worktree, `prunable` may come
+# after `branch`, so a record is only settled at its end.
+function _prune_worktree_of() {
+  local branch="$1" dump="$2" key val path="" state="ok" found=1
+  while read -r key val; do
+    case "$key" in
+      worktree) path="$val"; state="ok" ;;
+      prunable) state="prunable" ;;
+      branch)   [ "$val" = "refs/heads/$branch" ] && found=0 ;;
+      "")       [ "$found" -eq 0 ] && break ;;
+    esac
+  done <<< "$dump"
+  [ "$found" -eq 0 ] || return 1
+  printf '%s\t%s\n' "$path" "$state"
+}
+
+# Report which local branches are safe to delete, and which of their remote
+# counterparts are still lying around after the merge.
+#
+# `git branch --merged` only sees branches whose commits are ancestors of the
+# base, so it misses anything merged by squash or rebase -- which is how most
+# pull requests land. Rebases are caught by matching each commit's patch
+# (`git cherry`), squashes by matching the branch's whole diff as one patch.
+#
+# Usage: prune [-b <base>] [-r <remote>] [-n] [-d] [-y] [-w]
+#   -b <base>    branch to measure "merged" against (default: <remote>/HEAD)
+#   -r <remote>  remote to check (default: origin)
+#   -n           skip the initial `git fetch --prune`
+#   -d           delete the local branches reported as merged
+#   -y           with -d, skip the confirmation prompt
+#   -w           with -d, also remove the worktrees that have merged branches
+#                checked out, then delete those branches
+#
+# Reports only by default, and never pushes: remote branches that outlived their
+# merge are printed with the command to remove them, but are left alone.
+#
+# Git won't delete a branch checked out in another worktree, so those get their
+# own group. -w removes such a worktree without --force, so git still refuses
+# dirty or locked ones (the branch is then kept). Worktrees whose directory is
+# already gone are never touched: run `git worktree prune` yourself.
+#
+# Returns nonzero if any branch deletion or worktree removal failed.
 function prune() {
-  git remote prune origin
-  git branch --merged >/tmp/merged-branches && \
-  vi /tmp/merged-branches && xargs git branch -d </tmp/merged-branches \ 
-  rm /tmp/merged-branches
+  local base="" remote="origin" remote_set=0 do_fetch=1 do_delete=0
+  local assume_yes=0 do_worktrees=0
+  local OPTIND=1 opt
+  while getopts ":b:r:ndywh" opt; do
+    case "$opt" in
+      b) base="$OPTARG" ;;
+      r) remote="$OPTARG"; remote_set=1 ;;
+      n) do_fetch=0 ;;
+      d) do_delete=1 ;;
+      y) assume_yes=1 ;;
+      w) do_worktrees=1 ;;
+      h) echo "usage: prune [-b base] [-r remote] [-n no-fetch] [-d delete] [-y yes] [-w remove worktrees]"; return 0 ;;
+      :) echo "prune: option -$OPTARG requires an argument" >&2; return 1 ;;
+      *) echo "prune: unknown option -$OPTARG" >&2; return 1 ;;
+    esac
+  done
+
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+    echo "prune: not inside a git repository" >&2
+    return 1
+  }
+
+  # A missing remote would otherwise surface as a confusing base-branch error.
+  # Only a purely local run (-n -b <base>, no -r) gets by without one.
+  if [ "$remote_set" -eq 1 ] || [ "$do_fetch" -eq 1 ] || [ -z "$base" ]; then
+    git remote get-url "$remote" >/dev/null 2>&1 || {
+      echo "prune: no such remote '$remote' (see \`git remote -v\`)" >&2
+      return 1
+    }
+  fi
+
+  local bold="" dim="" red="" green="" yellow="" reset=""
+  if [ -t 1 ]; then
+    bold=$'\033[1m'; dim=$'\033[2m'; red=$'\033[31m'
+    green=$'\033[32m'; yellow=$'\033[33m'; reset=$'\033[0m'
+  fi
+
+  [ "$do_fetch" -eq 1 ] && { git fetch --prune --quiet "$remote" || return 1; }
+
+  # Base branch: -b wins, then the remote's own default, then the usual names.
+  [ -z "$base" ] && base="$(git symbolic-ref --quiet --short "refs/remotes/$remote/HEAD" 2>/dev/null)"
+  if [ -z "$base" ]; then
+    local candidate
+    for candidate in main master develop trunk; do
+      if git show-ref --verify --quiet "refs/remotes/$remote/$candidate"; then
+        base="$remote/$candidate"
+        break
+      fi
+    done
+  fi
+  if [ -z "$base" ] || ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+    echo "prune: could not resolve a base branch, pass one with -b" >&2
+    return 1
+  fi
+
+  local current base_local worktrees
+  current="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)"
+  base_local="${base#$remote/}"
+  worktrees="$(git worktree list --porcelain 2>/dev/null)"
+
+  # Tab-separated records, so the buckets stay shell-portable (no hashes in
+  # bash 3.2, and zsh indexes arrays from 1). Keep every field non-empty: tab
+  # is IFS whitespace, so `read` would silently collapse an empty one.
+  local -a bucket_gone bucket_left bucket_wt bucket_orphan deletable wt_deletable
+  local branch upstream track how remote_ref pushed wt wt_path wt_state
+
+  while IFS=$'\t' read -r branch upstream track; do
+    [ -z "$branch" ] && continue
+    [ "$branch" = "$base_local" ] && continue
+
+    how=""
+    if git merge-base --is-ancestor "$branch" "$base" 2>/dev/null; then
+      how="merged"
+    elif _prune_is_rebase_merged "$base" "$branch"; then
+      how="rebased"
+    elif _prune_is_squash_merged "$base" "$branch"; then
+      how="squashed"
+    fi
+
+    # Where the branch lives on the remote, if anywhere. A configured upstream
+    # wins (it may be named differently); otherwise guess <remote>/<branch>.
+    remote_ref=""
+    case "$track" in
+      *'[gone]'*) ;;
+      *) if [ -n "$upstream" ]; then
+           remote_ref="$upstream"
+         elif git show-ref --verify --quiet "refs/remotes/$remote/$branch"; then
+           remote_ref="$remote/$branch"
+         fi ;;
+    esac
+
+    # Checked out in another worktree? (The current one is left alone below.)
+    wt=""
+    [ "$branch" != "$current" ] && wt="$(_prune_worktree_of "$branch" "$worktrees")"
+
+    if [ -n "$how" ] && [ -n "$wt" ]; then
+      bucket_wt+=("$branch"$'\t'"$how"$'\t'"$wt"$'\t'"${remote_ref:--}")
+    elif [ -n "$how" ] && [ -n "$remote_ref" ]; then
+      bucket_left+=("$branch"$'\t'"$how"$'\t'"$remote_ref")
+    elif [ -n "$how" ]; then
+      # No upstream and nothing at <remote>/<branch>: never pushed (or pushed
+      # without -u and deleted since -- the two look the same from here).
+      pushed="pushed"; [ -z "$upstream" ] && pushed="never"
+      bucket_gone+=("$branch"$'\t'"$how"$'\t'"$pushed")
+    elif [ -n "$upstream" ] && [ -z "$remote_ref" ]; then
+      bucket_orphan+=("$branch")   # upstream configured but gone: unmerged work
+    fi
+  done < <(git for-each-ref --sort=refname \
+             --format='%(refname:short)%09%(upstream:short)%09%(upstream:track)' \
+             refs/heads/)
+
+  echo "${bold}base${reset} $base ${dim}(local branches are measured against this)${reset}"
+  echo
+
+  local rec label flag
+  if [ "${#bucket_gone[@]}" -gt 0 ]; then
+    echo "${green}${bold}Merged, not on the remote${reset} ${dim}- safe to delete${reset}"
+    for rec in "${bucket_gone[@]}"; do
+      IFS=$'\t' read -r branch how pushed <<< "$rec"
+      label=""
+      [ "$how" != "merged" ] && label=" ${dim}($how)${reset}"
+      [ "$pushed" = "never" ] && label="$label ${dim}(never pushed)${reset}"
+      if [ "$branch" = "$current" ]; then
+        echo "  $branch$label ${yellow}<- checked out, left alone${reset}"
+      else
+        echo "  $branch$label"
+        deletable+=("$branch")
+      fi
+    done
+    echo
+  fi
+
+  if [ "${#bucket_left[@]}" -gt 0 ]; then
+    echo "${yellow}${bold}Merged, but still on the remote${reset} ${dim}- delete these on $remote too${reset}"
+    for rec in "${bucket_left[@]}"; do
+      IFS=$'\t' read -r branch how remote_ref <<< "$rec"
+      label=""; [ "$how" != "merged" ] && label=" ${dim}($how)${reset}"
+      if [ "$branch" = "$current" ]; then
+        echo "  $branch$label ${yellow}<- checked out, left alone${reset}"
+      else
+        echo "  $branch$label"
+        deletable+=("$branch")
+      fi
+      echo "      ${dim}git push ${remote_ref%%/*} --delete ${remote_ref#*/}${reset}"
+    done
+    echo
+  fi
+
+  # -d is enough for a true merge; squash/rebase merges need -D (see below).
+  if [ "${#bucket_wt[@]}" -gt 0 ]; then
+    echo "${yellow}${bold}Merged, checked out in a worktree${reset} ${dim}- remove the worktree first${reset}"
+    for rec in "${bucket_wt[@]}"; do
+      IFS=$'\t' read -r branch how wt_path wt_state remote_ref <<< "$rec"
+      label=""; flag="-d"
+      [ "$how" != "merged" ] && { label=" ${dim}($how)${reset}"; flag="-D"; }
+      echo "  $branch$label ${dim}in $wt_path${reset}"
+      if [ "$wt_state" = "prunable" ]; then
+        echo "      ${red}worktree directory is missing${reset} ${dim}- git worktree prune && git branch $flag $branch${reset}"
+      else
+        echo "      ${dim}git worktree remove \"$wt_path\" && git branch $flag $branch${reset}"
+        wt_deletable+=("$branch"$'\t'"$wt_path")
+      fi
+      [ "$remote_ref" != "-" ] && echo "      ${dim}git push ${remote_ref%%/*} --delete ${remote_ref#*/}${reset}"
+    done
+    echo
+  fi
+
+  if [ "${#bucket_orphan[@]}" -gt 0 ]; then
+    echo "${red}${bold}Remote gone, work not merged${reset} ${dim}- look before dropping these${reset}"
+    for branch in "${bucket_orphan[@]}"; do
+      echo "  $branch ${dim}($(git rev-list --count "$base..$branch") commit(s) not in $base)${reset}"
+    done
+    echo
+  fi
+
+  # Worktree branches only count as deletable when -w asks to remove them.
+  local n_wt=0 total
+  [ "$do_worktrees" -eq 1 ] && n_wt="${#wt_deletable[@]}"
+  total=$(( ${#deletable[@]} + n_wt ))
+
+  if [ "$total" -eq 0 ]; then
+    echo "${dim}Nothing to delete locally.${reset}"
+    [ "${#wt_deletable[@]}" -gt 0 ] && echo "${dim}Re-run with -d -w to remove the worktrees above and their branches.${reset}"
+    return 0
+  fi
+
+  if [ "$do_delete" -ne 1 ]; then
+    echo "${dim}$total branch(es) deletable. Re-run with -d to delete them.${reset}"
+    if [ "$do_worktrees" -ne 1 ] && [ "${#wt_deletable[@]}" -gt 0 ]; then
+      echo "${dim}Add -w to also remove the ${#wt_deletable[@]} worktree(s) above.${reset}"
+    fi
+    return 0
+  fi
+
+  if [ "$assume_yes" -ne 1 ]; then
+    local reply
+    if [ "$n_wt" -gt 0 ]; then
+      printf 'Delete %s local branch(es), removing %s worktree(s)? [y/N] ' "$total" "$n_wt"
+    else
+      printf 'Delete %s local branch(es)? [y/N] ' "$total"
+    fi
+    read -r reply
+    case "$reply" in
+      [Yy]*) ;;
+      *) echo "Aborted."; return 1 ;;
+    esac
+  fi
+
+  # -D for the squash/rebase merges: their commits are not ancestors of the
+  # base, so `git branch -d` refuses them even though the work has landed. Git
+  # prints the tip sha as it deletes, so a mistake is recoverable from reflog.
+  # Failures don't stop the loop, but do make the exit status nonzero.
+  local failed=0
+  for branch in "${deletable[@]}"; do
+    git branch -d "$branch" 2>/dev/null || git branch -D "$branch" || failed=1
+  done
+
+  # No --force: a worktree with uncommitted changes or a lock stays, and so
+  # does its branch.
+  if [ "$do_worktrees" -eq 1 ]; then
+    for rec in "${wt_deletable[@]}"; do
+      IFS=$'\t' read -r branch wt_path <<< "$rec"
+      if git worktree remove "$wt_path"; then
+        git branch -d "$branch" 2>/dev/null || git branch -D "$branch" || failed=1
+      else
+        echo "${red}prune: kept $branch, could not remove its worktree $wt_path${reset}" >&2
+        failed=1
+      fi
+    done
+  fi
+  return "$failed"
 }
 
 
