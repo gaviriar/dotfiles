@@ -18,6 +18,8 @@ Thumbs.db
 .vim/plugged/**
 .vim/swaps/*
 .vim/undo
+# netrw's directory history records local paths
+.vim/.netrwhist
 
 # git credential file
 .gitconfig.local
