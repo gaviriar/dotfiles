@@ -62,8 +62,15 @@ function set_dotnet {
 # Uncommentto set dotnet
 # set_dotnet dotnet-sdk-<version>
 
-# Set PATH, MANPATH, etc., for Homebrew.
-eval "$(/opt/homebrew/bin/brew shellenv)"
+# Set PATH, MANPATH, HOMEBREW_PREFIX, etc., for Homebrew, wherever it lives:
+# Apple Silicon, Intel macOS, or Linuxbrew. Machines without brew skip this.
+for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew /home/linuxbrew/.linuxbrew/bin/brew "$HOME/.linuxbrew/bin/brew"; do
+  if [ -x "$brew_bin" ]; then
+    eval "$("$brew_bin" shellenv)"
+    break
+  fi
+done
+unset brew_bin
 
 # Rust: rustup's env script puts ~/.cargo/bin on PATH. Sourcing it here, guarded,
 # keeps machines without rustup quiet; rustup's installer appends an unguarded
