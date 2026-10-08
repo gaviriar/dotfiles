@@ -16,7 +16,9 @@ done
 unset file;
 
 # init z   https://github.com/rupa/z
-. $(brew --prefix)/etc/profile.d/z.sh
+if command -v brew >/dev/null 2>&1 && [ -r "$(brew --prefix)/etc/profile.d/z.sh" ]; then
+  . "$(brew --prefix)/etc/profile.d/z.sh"
+fi
 #! if Z is not working then maybe try: source ~/MyCellar/z/z.sh
 
 ## History
@@ -61,7 +63,6 @@ export PROMPT_COMMAND="history -a; history -c; history -r; $PROMPT_COMMAND"
 # ^ the only downside with this is [up] on the readline will go over all history not just this bash session.
 
 # Ad tab completion for many Bash commands.
-[[ -r "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]] && . "$(brew --prefix)/etc/profile.d/bash_completion.sh"
 if [ -f "$(brew --prefix)/etc/profile.d/bash_completion.sh" ]; then
     source "$(brew --prefix)/etc/profile.d/bash_completion.sh";
 elif [ -f /etc/bash_completion ]; then
