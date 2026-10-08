@@ -110,7 +110,7 @@ fi
 # TODO: This should be moved to .config/autostart
 # See https://specifications.freedesktop.org/desktop-entry-spec/latest/ar01s06.html
 # for more information
-if [ "$(expr substr $(uname -s) 1 5)" == "Linux" ]; then
+if [ "$(uname -s)" = "Linux" ]; then
     if type setxkbmap >/dev/null 2>&1; then
             setxkbmap -layout us -option ctrl:nocaps 2>/dev/null
     fi  
