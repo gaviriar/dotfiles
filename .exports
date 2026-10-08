@@ -1,6 +1,6 @@
-# Make emacs the default editor
+# Make vim the default editor
 export VISUAL='vim'
-export EDITOR='$VISIAL'
+export EDITOR="$VISUAL"
 
 # Larger bash history (allow 32³ entries; default is 500)
 export HISTSIZE=32768
