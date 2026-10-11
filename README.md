@@ -35,6 +35,13 @@ file in, and re-run `./symlink-setup.sh`. Files are linked one by one (`--no-fol
 
 Machine-local files such as `~/.extrarc`, `~/.vault` and `~/.gitconfig.local` are not tracked.
 
+`herdr/` tracks only Herdr's `config.toml` and the scripts it calls. Project-specific hooks live in
+each project's repo as `.herdr/<name>.sh` (`status` for the tab bar, `test` for a popup);
+`project-hook.sh` runs them only for repos listed in `~/.config/herdr/trusted-projects`, one
+main-checkout path per line, which is machine-local and not tracked. The Claude Code hook comes
+from `herdr integration install claude`, which edits `~/.claude/settings.json`; that file is not
+tracked because it holds credentials.
+
 
 # Courtesy of...
 * [Mathias Bynens](https://github.com/mathiasbynens/dotfiles)
