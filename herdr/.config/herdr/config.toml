@@ -2,12 +2,41 @@ onboarding = false
 
 [keys]
 prefix = "ctrl+a"
+open_worktree = "prefix+shift+o"
 
 [[keys.command]]
 key = "prefix+e"
 type = "shell"
 command = "herdr plugin action invoke ttt.editor.open-worktree"
 description = "open TTT editor"
+
+[[keys.command]]
+key = "prefix+alt+g"
+type = "popup"
+command = 'cd "${HERDR_ACTIVE_PANE_CWD:-.}" && lazygit'
+description = "lazygit"
+width = "80%"
+height = "80%"
+
+# Runs the focused project's .herdr/test.sh. The popup closes when its command exits,
+# so wait for enter to keep the results.
+[[keys.command]]
+key = "prefix+alt+t"
+type = "popup"
+command = '~/.config/herdr/project-hook.sh test; echo; echo "[enter to close]"; read _'
+description = "project tests"
+width = "90%"
+height = "90%"
+
+[ui]
+agent_panel_sort = "priority"
+status_indicators = "symbols"
+tab_bar_right = [
+  { type = "command", command = "~/.config/herdr/project-hook.sh status", interval_seconds = 10, timeout_seconds = 3 },
+]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"]]
 
 [ui.toast]
 delivery = "system"
