@@ -42,6 +42,13 @@ main-checkout path per line, which is machine-local and not tracked. The Claude 
 from `herdr integration install claude`, which edits `~/.claude/settings.json`; that file is not
 tracked because it holds credentials.
 
+Workspace layouts come from the [herdr-plus](https://github.com/cloudmanic/herdr-plus) plugin
+(`herdr plugin install cloudmanic/herdr-plus`). Only its generic worktree layout is tracked, in
+`herdr/.config/herdr/plugins/config/cloudmanic.herdr-plus/worktrees/`: the tabs every new or opened
+worktree gets. Project templates for the picker (`prefix+f`) name private repos, so they are
+machine-local files in `~/.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/`, as is any
+per-repo worktree layout. Herdr creates worktrees under `~/projects/worktrees/<repo>/<branch>`.
+
 
 # Courtesy of...
 * [Mathias Bynens](https://github.com/mathiasbynens/dotfiles)
