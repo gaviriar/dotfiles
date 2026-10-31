@@ -67,3 +67,10 @@ delivery = "system"
 
 [ui.sound]
 enabled = true
+
+[terminal]
+default_shell = "bash"
+
+[theme]
+name = "terminal"
+auto_switch = false
