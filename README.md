@@ -6,16 +6,48 @@
 
 ### Clone and set up
 
-You can clone the repository wherever you want. (I like to keep it in `~/dotfiles/ricardogaviria/dotfiles` so that I can clone dotfiles from other inspirations and at the same level: ~/dotfiles) The bootstrapper script will pull in the latest version and copy the files to your home folder.
+You can clone the repository wherever you want. (I like to keep it in `~/dotfiles/ricardogaviria/dotfiles` so that I can clone dotfiles from other inspirations and at the same level: ~/dotfiles)
 
 ```bash
 git clone https://github.com/gaviriar/dotfiles.git
 ```
 
-Symlink all relevant dotfiles to your home directory:
+Symlink all relevant dotfiles to your home directory with [GNU Stow](https://www.gnu.org/software/stow/):
 ```bash
-./symlink-setup.sh
+brew install stow
+./symlink-setup.sh            # -n for a dry run, --adopt to take over files already in ~
 ```
+
+### Layout
+
+Each top-level directory (except `init/`) is a stow package whose contents mirror `~`:
+
+```
+bash/.bashrc                                        → ~/.bashrc
+git/.config/git/ignore                              → ~/.config/git/ignore
+zellij/.config/zellij/config.kdl                    → ~/.config/zellij/config.kdl
+vscode/Library/Application Support/Code/User/…      → ~/Library/Application Support/Code/User/…
+```
+
+To track a new tool, create `<tool>/` with the same path its config has under `~`, move the
+file in, and re-run `./symlink-setup.sh`. Files are linked one by one (`--no-folding` in
+`.stowrc`), so anything a tool writes next to its config stays out of the repo.
+
+Machine-local files such as `~/.extrarc`, `~/.vault` and `~/.gitconfig.local` are not tracked.
+
+`herdr/` tracks only Herdr's `config.toml` and the scripts it calls. Project-specific hooks live in
+each project's repo as `.herdr/<name>.sh` (`status` for the tab bar, `test` for a popup);
+`project-hook.sh` runs them only for repos listed in `~/.config/herdr/trusted-projects`, one
+main-checkout path per line, which is machine-local and not tracked. The Claude Code hook comes
+from `herdr integration install claude`, which edits `~/.claude/settings.json`; that file is not
+tracked because it holds credentials.
+
+Workspace layouts come from the [herdr-plus](https://github.com/cloudmanic/herdr-plus) plugin
+(`herdr plugin install cloudmanic/herdr-plus`). Only its generic worktree layout is tracked, in
+`herdr/.config/herdr/plugins/config/cloudmanic.herdr-plus/worktrees/`: the tabs every new or opened
+worktree gets. Project templates for the picker (`prefix+f`) name private repos, so they are
+machine-local files in `~/.config/herdr/plugins/config/cloudmanic.herdr-plus/projects/`, as is any
+per-repo worktree layout. Herdr creates worktrees under `~/projects/worktrees/<repo>/<branch>`.
 
 
 # Courtesy of...

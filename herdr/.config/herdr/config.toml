@@ -1,0 +1,76 @@
+onboarding = false
+
+[keys]
+prefix = "ctrl+a"
+open_worktree = "prefix+shift+o"
+# Steps through the agent panel, which is sorted by attention.
+next_agent = "prefix+period"
+previous_agent = "prefix+comma"
+
+# shift, so prefix+e stays herdr's edit_scrollback.
+[[keys.command]]
+key = "prefix+shift+e"
+type = "shell"
+command = "herdr plugin action invoke ttt.editor.open-worktree"
+description = "open TTT editor"
+
+[[keys.command]]
+key = "prefix+alt+g"
+type = "popup"
+command = 'cd "${HERDR_ACTIVE_PANE_CWD:-.}" && lazygit'
+description = "lazygit"
+width = "80%"
+height = "80%"
+
+# Runs the focused project's .herdr/test.sh. The popup closes when its command exits,
+# so wait for enter to keep the results.
+[[keys.command]]
+key = "prefix+alt+t"
+type = "popup"
+command = '~/.config/herdr/project-hook.sh test; echo; echo "[enter to close]"; read _'
+description = "project tests"
+width = "90%"
+height = "90%"
+
+# herdr-plus: workspace templates in plugins/config/cloudmanic.herdr-plus/projects,
+# and one-off commands for the current directory.
+[[keys.command]]
+key = "prefix+f"
+type = "plugin_action"
+command = "cloudmanic.herdr-plus.projects"
+description = "herdr-plus: projects"
+
+[[keys.command]]
+key = "prefix+shift+f"
+type = "plugin_action"
+command = "cloudmanic.herdr-plus.quick-actions"
+description = "herdr-plus: quick actions"
+
+# Checkouts go to <directory>/<repo>/<branch-slug>.
+[worktrees]
+directory = "~/projects/worktrees"
+
+[ui]
+agent_panel_sort = "priority"
+status_indicators = "symbols"
+prompt_new_workspace_name = true
+show_agent_labels_on_pane_borders = true
+tab_bar_right = [
+  { type = "command", command = "~/.config/herdr/project-hook.sh status", interval_seconds = 10, timeout_seconds = 3 },
+]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"]]
+
+[ui.toast]
+delivery = "system"
+
+[ui.sound]
+enabled = true
+
+[terminal]
+default_shell = "bash"
+
+[theme]
+name = "terminal"
+auto_switch = false
