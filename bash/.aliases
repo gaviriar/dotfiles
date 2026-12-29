@@ -42,6 +42,7 @@ alias treeacl='tree -A -C -L 2'
 # Text and editor commands
 #alias em='emacs -nw'     # No X11 windows
 alias eqq='emacs -nw -Q' # No config and no X11
+alias vim='nvim' # use neovim
 
 
 # Detect which `ls` flavor is in use
